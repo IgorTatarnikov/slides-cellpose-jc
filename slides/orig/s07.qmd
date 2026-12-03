@@ -1,0 +1,15 @@
+```{=html}
+<img src="img/jc/cpsam_F2_crop2c2d11.jpg" style="position:absolute;left:47px;top:93px;width:1507px;height:714px;" alt="">
+<div class="mask fragment fade-out" data-fragment-index="2" style="left:887px;top:57px;width:384px;height:793px;"></div>
+<div class="mask" style="left:47px;top:105px;width:22px;height:26px;"></div>
+<div class="mask" style="left:47px;top:377px;width:22px;height:26px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="4" style="left:45px;top:377px;width:799px;height:431px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="5" style="left:1259px;top:492px;width:341px;height:350px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="3" style="left:1244px;top:131px;width:341px;height:350px;"></div>
+<div class="fragment fade-out" data-fragment-index="4">
+<img class="fragment" data-fragment-index="1" src="img/jc/iou.png" style="position:absolute;left:150px;top:406px;width:590px;height:450px;" alt="Picture 2">
+</div>
+<div class="mask" style="left:888px;top:62px;width:27px;height:87px;"></div>
+<div class="mask" style="left:1259px;top:63px;width:27px;height:87px;"></div>
+<div class="mask" style="left:1252px;top:492px;width:27px;height:87px;"></div>
+```

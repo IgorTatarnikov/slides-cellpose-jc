@@ -1,0 +1,9 @@
+```{=html}
+<img src="img/jc/cpsam_F2_crop7c64e0.jpg" style="position:absolute;left:13px;top:164px;width:1550px;height:372px;" alt="">
+<img class="fragment" data-fragment-index="2" src="img/jc/cpsam_F2_cropadc94c.jpg" style="position:absolute;left:556px;top:536px;width:489px;height:350px;" alt="">
+<div class="mask" style="left:14px;top:142px;width:31px;height:67px;"></div>
+<div class="fragment fade-out" data-fragment-index="1">
+<div class="mask" style="left:290px;top:209px;width:1295px;height:304px;"></div>
+<div class="mask" style="left:927px;top:164px;width:557px;height:304px;"></div>
+</div>
+```

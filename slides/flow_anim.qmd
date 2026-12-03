@@ -1,0 +1,373 @@
+```{=html}
+<div id="cpflow" class="cpflow">
+  <div class="cpf-left">
+    <canvas id="cpf-main" width="768" height="768" title="click to replay"></canvas>
+    <div class="cpf-hud"><span id="cpf-label"></span><button id="cpf-replay" type="button">&#8635; replay</button></div>
+  </div>
+  <div class="cpf-right">
+    <div class="cpf-step" data-stage="0">
+      <b>1 · Mask and centre</b><br>
+      Centre: the mask pixel closest to the median x and y coordinates, which places the heat source inside the cell
+    </div>
+    <div class="cpf-step fragment" data-fragment-index="1" data-stage="1">
+      <b>2 · Simulated heat diffusion</b><br>
+      Each iteration: <b>+1</b> at the centre, then every pixel &larr; mean of its <b>3&times;3</b> neighbourhood.
+      Outside the mask is held at <b>0</b> (leaky boundary). <i>N</i> = 2 &times; (height + width) iterations
+    </div>
+    <div class="cpf-step fragment" data-fragment-index="2" data-stage="2">
+      <div class="cpf-row">
+        <div><b>3 · Spatial gradients</b><br>
+        Vertical (dY) and horizontal (dX) gradients of the final heat map, normalised to unit length</div>
+        <figure><canvas id="cpf-dy" width="96" height="96"></canvas><figcaption>dY</figcaption></figure>
+        <figure><canvas id="cpf-dx" width="96" height="96"></canvas><figcaption>dX</figcaption></figure>
+      </div>
+    </div>
+    <div class="cpf-step fragment" data-fragment-index="3" data-stage="3">
+      <div class="cpf-row">
+        <div><b>4 · Combined flow</b><br>
+        Colour indicates direction. Flows follow the cell shape towards the centre rather than the straight-line direction</div>
+        <figure><canvas id="cpf-wheel" width="160" height="160"></canvas></figure>
+      </div>
+    </div>
+    <div class="cpf-step fragment" data-fragment-index="4" data-stage="4">
+      <b>5 · Network targets and mask reconstruction</b><br>
+      The network regresses dY and dX (and cell probability) from the image.
+      At test time, pixels follow the predicted flows; pixels converging to the same fixed point form one mask
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+// CORE-START
+var W = 96, H = 96;
+
+function buildMask() {
+  var m = new Uint8Array(W * H), x, y, i;
+  // Lobed body
+  var cx = 40, cy = 54;
+  for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+    var dx = x + 0.5 - cx, dy = y + 0.5 - cy, th = Math.atan2(dy, dx);
+    var r = 21 * (1 + 0.16 * Math.sin(2 * th + 0.6) + 0.10 * Math.cos(3 * th - 0.4) + 0.07 * Math.sin(5 * th + 1.0));
+    if (dx * dx + dy * dy < r * r) m[y * W + x] = 1;
+  }
+  // Hooked protrusion: straight out to the right, then curling up and back
+  var pts = [], t, k;
+  for (t = 0; t <= 1; t += 0.01) pts.push([56 + 18 * t, 52, 4.6]);
+  for (t = 0; t <= 1; t += 0.005) {
+    var ph = Math.PI / 2 - t * (1.25 * Math.PI);
+    pts.push([74 + 15 * Math.cos(ph), 37 + 15 * Math.sin(ph), 4.6 - 1.6 * t]);
+  }
+  for (k = 0; k < pts.length; k++) {
+    var px = pts[k][0], py = pts[k][1], pr = pts[k][2];
+    for (y = Math.floor(py - pr - 1); y <= py + pr + 1; y++)
+      for (x = Math.floor(px - pr - 1); x <= px + pr + 1; x++) {
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        var ddx = x + 0.5 - px, ddy = y + 0.5 - py;
+        if (ddx * ddx + ddy * ddy < pr * pr) m[y * W + x] = 1;
+      }
+  }
+  // Clear the image border so neighbour lookups never leave the grid
+  for (i = 0; i < W; i++) { m[i] = 0; m[(H - 1) * W + i] = 0; m[i * W] = 0; m[i * W + W - 1] = 0; }
+  return m;
+}
+
+function median(a) {
+  a = a.slice().sort(function (p, q) { return p - q; });
+  var n = a.length;
+  return n % 2 ? a[(n - 1) / 2] : 0.5 * (a[n / 2 - 1] + a[n / 2]);
+}
+
+function compute() {
+  var mask = buildMask(), idx = [], xs = [], ys = [], i, x, y, k;
+  for (i = 0; i < W * H; i++) if (mask[i]) { idx.push(i); xs.push(i % W); ys.push((i / W) | 0); }
+  // Centre: mask pixel closest to the median x and y (Stringer et al. 2021, Methods)
+  var xmed = median(xs), ymed = median(ys), best = Infinity, c = -1;
+  for (k = 0; k < idx.length; k++) {
+    var d = (xs[k] - xmed) * (xs[k] - xmed) + (ys[k] - ymed) * (ys[k] - ymed);
+    if (d < best) { best = d; c = idx[k]; }
+  }
+  var xmin = Math.min.apply(null, xs), xmax = Math.max.apply(null, xs);
+  var ymin = Math.min.apply(null, ys), ymax = Math.max.apply(null, ys);
+  var N = 2 * ((xmax - xmin + 1) + (ymax - ymin + 1));
+
+  // Heat diffusion: +1 at the centre, then 3x3 mean inside the mask; outside stays 0
+  var T = new Float64Array(W * H), Tn = new Float64Array(W * H), snaps = [];
+  for (var it = 0; it < N; it++) {
+    T[c] += 1;
+    for (k = 0; k < idx.length; k++) {
+      i = idx[k];
+      Tn[i] = (T[i - W - 1] + T[i - W] + T[i - W + 1] + T[i - 1] + T[i] + T[i + 1] +
+               T[i + W - 1] + T[i + W] + T[i + W + 1]) / 9;
+    }
+    var tmp = T; T = Tn; Tn = tmp;
+    var s = new Float64Array(idx.length);
+    for (k = 0; k < idx.length; k++) s[k] = T[idx[k]];
+    snaps.push(s);
+  }
+
+  // Gradients of log(1 + T) (as in the Cellpose code), normalised to unit length
+  var L = new Float64Array(W * H);
+  for (k = 0; k < idx.length; k++) L[idx[k]] = Math.log1p(T[idx[k]]);
+  var fy = new Float64Array(W * H), fx = new Float64Array(W * H);
+  for (k = 0; k < idx.length; k++) {
+    i = idx[k];
+    var gy = L[i + W] - L[i - W], gx = L[i + 1] - L[i - 1], nrm = Math.hypot(gy, gx) + 1e-20;
+    fy[i] = gy / nrm; fx[i] = gx / nrm;
+  }
+
+  // Gradient tracking: every pixel steps along the (bilinearly interpolated) flow
+  function interp(f, px, py) {
+    var x0 = Math.floor(px), y0 = Math.floor(py), ax = px - x0, ay = py - y0;
+    if (x0 < 0 || y0 < 0 || x0 >= W - 1 || y0 >= H - 1) return 0;
+    var j = y0 * W + x0;
+    return (1 - ay) * ((1 - ax) * f[j] + ax * f[j + 1]) + ay * ((1 - ax) * f[j + W] + ax * f[j + W + 1]);
+  }
+  var NT = 200, track = [], P = new Float64Array(2 * idx.length);
+  for (k = 0; k < idx.length; k++) { P[2 * k] = xs[k]; P[2 * k + 1] = ys[k]; }
+  track.push(Float32Array.from(P));
+  for (var t2 = 0; t2 < NT; t2++) {
+    for (k = 0; k < idx.length; k++) {
+      var qx = P[2 * k], qy = P[2 * k + 1];
+      var vx = interp(fx, qx, qy), vy = interp(fy, qx, qy);
+      P[2 * k] = Math.min(W - 1, Math.max(0, qx + vx));
+      P[2 * k + 1] = Math.min(H - 1, Math.max(0, qy + vy));
+    }
+    track.push(Float32Array.from(P));
+  }
+  return { mask: mask, idx: idx, xs: xs, ys: ys, c: c, cx: c % W, cy: (c / W) | 0,
+           xmed: xmed, ymed: ymed, N: N, snaps: snaps, fx: fx, fy: fy, track: track };
+}
+
+// Paper colour wheel (Fig. 1a legend): flow right = cyan, left = red, down = blue/magenta, up = yellow/green
+function flowRGB(vx, vy) {
+  var a = Math.atan2(-vy, vx) + Math.PI;
+  return [Math.round(255 * (Math.cos(a) + 1) / 2),
+          Math.round(255 * (Math.cos(a + 2 * Math.PI / 3) + 1) / 2),
+          Math.round(255 * (Math.cos(a + 4 * Math.PI / 3) + 1) / 2)];
+}
+// CORE-END
+
+if (typeof document === "undefined") return;
+
+var root = document.getElementById("cpflow");
+var cv = document.getElementById("cpf-main"), ctx = cv.getContext("2d");
+var S = cv.width / W;
+var label = document.getElementById("cpf-label");
+var D = compute();
+
+var off = document.createElement("canvas"); off.width = W; off.height = H;
+var octx = off.getContext("2d"), img = octx.createImageData(W, H);
+
+function clearImg(alpha) {
+  var a = alpha === undefined ? 255 : alpha;
+  for (var i = 0; i < W * H; i++) { img.data[4 * i] = 255; img.data[4 * i + 1] = 255; img.data[4 * i + 2] = 255; img.data[4 * i + 3] = a; }
+}
+function setPx(i, r, g, b) { img.data[4 * i] = r; img.data[4 * i + 1] = g; img.data[4 * i + 2] = b; img.data[4 * i + 3] = 255; }
+function blit(target, tctx) {
+  octx.putImageData(img, 0, 0);
+  tctx.imageSmoothingEnabled = false;
+  tctx.clearRect(0, 0, target.width, target.height);
+  tctx.drawImage(off, 0, 0, target.width, target.height);
+}
+function outline(tctx, s, lw) {
+  var m = D.mask;
+  tctx.strokeStyle = "#111"; tctx.lineWidth = lw; tctx.lineCap = "round"; tctx.beginPath();
+  for (var k = 0; k < D.idx.length; k++) {
+    var i = D.idx[k], x = i % W, y = (i / W) | 0;
+    if (!m[i - W]) { tctx.moveTo(x * s, y * s); tctx.lineTo((x + 1) * s, y * s); }
+    if (!m[i + W]) { tctx.moveTo(x * s, (y + 1) * s); tctx.lineTo((x + 1) * s, (y + 1) * s); }
+    if (!m[i - 1]) { tctx.moveTo(x * s, y * s); tctx.lineTo(x * s, (y + 1) * s); }
+    if (!m[i + 1]) { tctx.moveTo((x + 1) * s, y * s); tctx.lineTo((x + 1) * s, (y + 1) * s); }
+  }
+  tctx.stroke();
+}
+function centreMark() {
+  ctx.fillStyle = "#03a062"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc((D.cx + 0.5) * S, (D.cy + 0.5) * S, S * 0.9, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+}
+function arrows(color) {
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
+  for (var y = 3; y < H; y += 5) for (var x = 3; x < W; x += 5) {
+    var i = y * W + x;
+    if (!D.mask[i] || i === D.c) continue;
+    var vx = D.fx[i], vy = D.fy[i], cx = (x + 0.5) * S, cy = (y + 0.5) * S, l = 1.6 * S;
+    var x0 = cx - vx * l, y0 = cy - vy * l, x1 = cx + vx * l, y1 = cy + vy * l, h = 0.9 * S;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x1 + vx * 0.3 * S, y1 + vy * 0.3 * S);
+    ctx.lineTo(x1 - vx * h - vy * h * 0.55, y1 - vy * h + vx * h * 0.55);
+    ctx.lineTo(x1 - vx * h + vy * h * 0.55, y1 - vy * h - vx * h * 0.55);
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+// Heat colour map (Fig. 1a): yellow (cool) -> orange -> red -> black (hot)
+var HOT = [[0, 255, 236, 120], [0.35, 245, 150, 25], [0.65, 205, 25, 0], [0.85, 110, 0, 0], [1, 0, 0, 0]];
+function hot(s) {
+  for (var j = 1; j < HOT.length; j++) if (s <= HOT[j][0]) {
+    var a = HOT[j - 1], b = HOT[j], u = (s - a[0]) / (b[0] - a[0]);
+    return [a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]), a[3] + u * (b[3] - a[3])];
+  }
+  return [0, 0, 0];
+}
+// Display only: heat spans ~15 decades, so colour log10(T / Tmax) by its rank among the
+// final-frame values (histogram equalisation). Values below the final minimum stay white.
+var fin = D.snaps[D.N - 1], fmax = Math.max.apply(null, Array.from(fin));
+var REF = Array.from(fin, function (v) { return Math.log10(v / fmax); }).sort(function (a, b) { return a - b; });
+function rankOf(v) {
+  if (v < REF[0]) return -1;
+  var lo = 0, hi = REF.length;
+  while (lo < hi) { var mid = (lo + hi) >> 1; if (REF[mid] <= v) lo = mid + 1; else hi = mid; }
+  return lo / REF.length;
+}
+
+function drawHeat(it, alpha) {
+  var s = D.snaps[it], mx = 0, k;
+  for (k = 0; k < s.length; k++) mx = Math.max(mx, s[k]);
+  // The 3x3 kernel spreads a vanishing amount of heat one pixel per iteration (a square front);
+  // hide the faintest tail early on and relax the cut-off so the final frame shows every pixel.
+  var cut = -4 + (REF[0] + 4) * Math.pow(it / (D.N - 1), 0.6);
+  clearImg();
+  for (k = 0; k < s.length; k++) {
+    var lv = s[k] > 0 ? Math.log10(s[k] / mx) : -Infinity;
+    if (lv < cut) continue;
+    var v = Math.max(0, rankOf(lv));
+    var c = hot(v);
+    if (alpha !== undefined) c = c.map(function (z) { return 255 - alpha * (255 - z); });
+    setPx(D.idx[k], c[0], c[1], c[2]);
+  }
+  blit(cv, ctx); outline(ctx, S, 3);
+}
+function drawFlowImg(fade) {
+  clearImg();
+  for (var k = 0; k < D.idx.length; k++) {
+    var i = D.idx[k], c = flowRGB(D.fx[i], D.fy[i]);
+    setPx(i, 255 - fade * (255 - c[0]), 255 - fade * (255 - c[1]), 255 - fade * (255 - c[2]));
+  }
+}
+function drawSigned(canvas, f) {
+  clearImg(0);
+  for (var k = 0; k < D.idx.length; k++) {
+    var i = D.idx[k], v = f[i], c = v > 0 ? [255, 255 * (1 - v), 255 * (1 - v)] : [255 * (1 + v), 255 * (1 + v), 255];
+    setPx(i, c[0], c[1], c[2]);
+  }
+  var t = canvas.getContext("2d"); blit(canvas, t); outline(t, canvas.width / W, 1);
+}
+function drawWheel() {
+  var w = document.getElementById("cpf-wheel"), t = w.getContext("2d"), n = w.width, r = n / 2 - 2;
+  var im = t.createImageData(n, n);
+  for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+    var dx = x + 0.5 - n / 2, dy = y + 0.5 - n / 2, j = 4 * (y * n + x);
+    if (dx * dx + dy * dy > r * r) continue;
+    var c = flowRGB(-dx, -dy);   // flows point inwards, towards the centre
+    im.data[j] = c[0]; im.data[j + 1] = c[1]; im.data[j + 2] = c[2]; im.data[j + 3] = 255;
+  }
+  t.putImageData(im, 0, 0);
+  t.strokeStyle = "#fff"; t.fillStyle = "#fff"; t.lineWidth = 2.5;
+  for (var a = 0; a < 12; a++) {
+    var th = a * Math.PI / 6, ux = Math.cos(th), uy = Math.sin(th), c0 = n / 2;
+    var x0 = c0 + ux * r * 0.88, y0 = c0 + uy * r * 0.88, x1 = c0 + ux * r * 0.52, y1 = c0 + uy * r * 0.52;
+    t.beginPath(); t.moveTo(x0, y0); t.lineTo(x1, y1); t.stroke();
+    t.beginPath(); t.moveTo(x1 - ux * 2, y1 - uy * 2);
+    t.lineTo(x1 + ux * 9 - uy * 5, y1 + uy * 9 + ux * 5); t.lineTo(x1 + ux * 9 + uy * 5, y1 + uy * 9 - ux * 5);
+    t.closePath(); t.fill();
+  }
+}
+
+function stage0() {
+  clearImg();
+  for (var k = 0; k < D.idx.length; k++) setPx(D.idx[k], 248, 248, 248);
+  blit(cv, ctx); outline(ctx, S, 3);
+  ctx.setLineDash([10, 8]); ctx.strokeStyle = "#888"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo((D.xmed + 0.5) * S, 0); ctx.lineTo((D.xmed + 0.5) * S, cv.height);
+  ctx.moveTo(0, (D.ymed + 0.5) * S); ctx.lineTo(cv.width, (D.ymed + 0.5) * S);
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#888"; ctx.font = "22px sans-serif";
+  ctx.fillText("median x", (D.xmed + 1.2) * S, 26); ctx.fillText("median y", 8, (D.ymed - 0.6) * S);
+  centreMark();
+  label.textContent = "annotated mask";
+}
+function stage2() {
+  drawHeat(D.N - 1, 0.5); arrows("rgba(0,0,0,0.75)"); centreMark();
+  label.textContent = "heat-map gradient, directed towards the source";
+}
+function stage3() {
+  drawFlowImg(1); blit(cv, ctx); outline(ctx, S, 3); arrows("rgba(0,0,0,0.55)"); centreMark();
+  label.textContent = "flow field (training target)";
+}
+function stage4Frame(t) {
+  if (t === 120) {   // every pixel reached the same fixed point -> one mask
+    clearImg();
+    for (var j = 0; j < D.idx.length; j++) setPx(D.idx[j], 160, 220, 190);
+    blit(cv, ctx); outline(ctx, S, 3); centreMark();
+    label.textContent = "all " + D.idx.length + " pixels converge to one fixed point: one mask";
+    return;
+  }
+  drawFlowImg(0.25); blit(cv, ctx); outline(ctx, S, 3);
+  var P = D.track[t];
+  for (var k = 0; k < D.idx.length; k++) {
+    var i = D.idx[k], c = flowRGB(D.fx[i], D.fy[i]);
+    ctx.fillStyle = "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
+    ctx.fillRect((P[2 * k] + 0.5) * S - 2.5, (P[2 * k + 1] + 0.5) * S - 2.5, 5, 5);
+  }
+  label.textContent = "gradient tracking: step " + t + " / " + (D.track.length - 1);
+}
+
+var raf = 0, stage = -1;
+function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
+function play(nFrames, ms, frame, ease) {
+  stop();
+  var t0 = performance.now();
+  (function tick(now) {
+    var u = Math.max(0, Math.min(1, (now - t0) / ms));   // rAF timestamps can precede t0
+    frame(Math.round((ease ? ease(u) : u) * (nFrames - 1)));
+    raf = u < 1 ? requestAnimationFrame(tick) : 0;
+  })(t0);
+}
+function heatFrame(it) {
+  drawHeat(it); centreMark();
+  label.textContent = "diffusion: iteration " + (it + 1) + " / " + D.N;
+}
+function render(st, animate) {
+  stop();
+  if (st === 0) stage0();
+  else if (st === 1) animate ? play(D.N, 6000, heatFrame, function (u) { return Math.pow(u, 2.2); }) : heatFrame(D.N - 1);
+  else if (st === 2) stage2();
+  else if (st === 3) stage3();
+  else if (st >= 4) animate ? play(121, 5000, stage4Frame, function (u) { return Math.pow(u, 1.8); }) : stage4Frame(120);
+}
+
+drawSigned(document.getElementById("cpf-dy"), D.fy);
+drawSigned(document.getElementById("cpf-dx"), D.fx);
+drawWheel();
+stage0();
+
+function setup() {
+  function update() {
+    var cur = Reveal.getCurrentSlide();
+    if (!cur || !cur.contains(root)) { stop(); stage = -1; return; }
+    // Stage = number of step fragments currently shown (Reveal renumbers fragment indices)
+    var st = root.querySelectorAll(".cpf-step.fragment.visible").length;
+    if (st !== stage) { render(st, st > stage); stage = st; }
+  }
+  Reveal.on("slidechanged", update);
+  Reveal.on("fragmentshown", update);
+  Reveal.on("fragmenthidden", update);
+  // Entering the slide backwards shows all fragments without fragment events: watch the classes too
+  var mo = new MutationObserver(function () { setTimeout(update, 0); });
+  root.querySelectorAll(".cpf-step.fragment").forEach(function (el) {
+    mo.observe(el, { attributes: true, attributeFilter: ["class"] });
+  });
+  update();
+  function replay() { if (stage >= 0) render(stage, true); }
+  cv.addEventListener("click", replay);
+  document.getElementById("cpf-replay").addEventListener("click", replay);
+}
+window.addEventListener("load", function () {
+  if (!window.Reveal) return;
+  if (Reveal.isReady && Reveal.isReady()) setup(); else Reveal.on("ready", setup);
+});
+})();
+</script>
+```

@@ -1,0 +1,12 @@
+```{=html}
+<img src="img/jc/cellpose1_fig1_crop6f5cb7.png" style="position:absolute;left:247px;top:51px;width:1107px;height:799px;" alt="">
+<div class="mask fragment fade-out" data-fragment-index="3" style="left:957px;top:407px;width:396px;height:442px;"></div>
+<div class="mask" style="left:234px;top:66px;width:30px;height:25px;"></div>
+<div class="mask" style="left:234px;top:498px;width:30px;height:25px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="2" style="left:1147px;top:66px;width:226px;height:372px;"></div>
+<div class="fragment fade-out" data-fragment-index="1">
+<div class="mask" style="left:283px;top:450px;width:618px;height:416px;"></div>
+<div class="mask" style="left:426px;top:373px;width:185px;height:97px;"></div>
+<div class="mask" style="left:506px;top:422px;width:185px;height:97px;"></div>
+</div>
+```

@@ -1,0 +1,14 @@
+```{=html}
+<img src="img/jc/cpsam_F3.jpg" style="position:absolute;left:12px;top:40px;width:1576px;height:801px;" alt="">
+<div class="mask fragment fade-out" data-fragment-index="1" style="left:4px;top:302px;width:810px;height:277px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="2" style="left:4px;top:579px;width:810px;height:277px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="3" style="left:815px;top:24px;width:790px;height:277px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="4" style="left:815px;top:302px;width:790px;height:277px;"></div>
+<div class="mask fragment fade-out" data-fragment-index="5" style="left:815px;top:579px;width:790px;height:277px;"></div>
+<div class="mask" style="left:0px;top:40px;width:31px;height:28px;"></div>
+<div class="mask" style="left:0px;top:307px;width:31px;height:28px;"></div>
+<div class="mask" style="left:0px;top:579px;width:31px;height:28px;"></div>
+<div class="mask" style="left:815px;top:40px;width:31px;height:28px;"></div>
+<div class="mask" style="left:815px;top:307px;width:31px;height:28px;"></div>
+<div class="mask" style="left:815px;top:579px;width:31px;height:28px;"></div>
+```

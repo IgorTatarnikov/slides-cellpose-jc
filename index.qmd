@@ -1,119 +1,300 @@
 ---
-title: A template presentation
-subtitle: Made with Quarto and RevealJS
-author: SWC/GCNU Neuroinformatics Unit
-date: today
+title: "Cellpose and Cellpose-SAM"
+subtitle: "Flow fields, generalist training and a foundation-model backbone for cellular segmentation"
+author: Igor Tatarnikov
+date: 2026-12-03
 format:
   revealjs:
-    footer: "Location | Event | Date"
-my-custom-stuff:
-   my-reuseable-variable: "I can use this wherever I want in the markdown, and change it in only once place :)"
+    footer: "Cellpose & Cellpose-SAM | 03 December 2026"
 ---
 
-## Contents
 
-We can use all the normal markdown features here, like:
+# Cellpose (2021)
 
-- Bullet lists
-- **Bold text**
-- *Italic text*
-- `Inline code`
+::: {style="font-size:0.75em"}
+**Cellpose: a generalist algorithm for cellular segmentation**
 
-::: aside
-[See also example RevealJS slides in the Quarto docs.](https://quarto.org/docs/presentations/revealjs/)
+Carsen Stringer, Tim Wang, Michalis Michaelos, Marius Pachitariu
+
+*Nature Methods* 18, 100–106 (2021)
 :::
 
-## Just a code block, nothing gets executed...
+## Motivation: limitations of existing segmentation methods
 
-... but there is some fancy highlighting
+- Watershed segments an image into intensity basins and performs well when each cell forms a single smooth basin
+- Many cells form several basins, e.g. due to nuclear exclusion of the marker, bright borders or protrusions
+- Deep-learning methods of the time (Mask R-CNN, StarDist, U-Net) were typically trained for a single image type
 
-```{.python code-line-numbers="1|3|4-9"}
-from pathlib import Path
+::: {.fragment}
+Approach: predict an intermediate representation with a single smooth basin per cell, and train one generalist model on a diverse image set
 
-home_path = Path.home()
-if home_path.exists():
-  data_path = home_path / "data"
-else:
-  pass
-  # raise some error maybe?
+![Spatial flows for example training cells; colour indicates flow direction towards the cell centre](img/cellpose1/fig1_b.png){width="100%"}
+:::
+
+## {.fig-slide data-state="figslide" data-menu-title="Flows from simulated diffusion"}
+
+{{< include slides/orig/s02.qmd >}}
+
+## Flow-field generation by simulated heat diffusion {.flow-anim data-menu-title="Heat diffusion animation"}
+
+{{< include slides/flow_anim.qmd >}}
+
+## {.fig-slide data-state="figslide" data-menu-title="Predicting the flows"}
+
+{{< include slides/orig/s03.qmd >}}
+
+## Cellpose architecture
+
+:::: {.columns}
+::: {.column width="55%"}
+![](img/cellpose1/fig1_d.png){width="100%"}
+:::
+
+::: {.column width="45%"}
+::: {.small}
+- U-Net backbone with residual blocks and additive (rather than concatenated) skip connections; ~6.6M parameters
+- Style vector: global average pool of the lowest-resolution feature map, provided to each upsampling stage
+- Three output maps: vertical (dY) and horizontal (dX) flows, and cell probability
+- Mask reconstruction: pixels follow the predicted flows (gradient tracking); pixels converging to the same fixed point are assigned to one mask
+- Quality control: flows are recomputed from the predicted masks, and ROIs whose flows deviate from the network output are discarded
+- At test time, images are resized to a common cell diameter (30 px) and processed in overlapping tiles
+:::
+:::
+::::
+
+## Training dataset
+
+
+:::: {.columns}
+::: {.column width="52%"}
+![t-SNE of the network's style vectors, one dot per image](img/cellpose1/fig2.png){height="690"}
+:::
+
+::: {.column width="48%"}
+- Images collected through internet searches ("cytoplasm", "fluorescent cells", …) and from OMERO
+- Cell Image Library (100) · fluorescent cytoplasm · membrane (58) · non-fluorescent (50) · other microscopy (86) · non-microscopy (98)
+- Non-cell images (e.g. fruit, rocks, jellyfish) are distributed across the embedding; the authors report that including them improved generalization to out-of-sample images
+:::
+::::
+
+## Segmentation results on the test set
+
+
+![Cellpose masks (dotted yellow) on 36 test images; AP@0.5 shown above each image](img/cellpose1/fig3.png){height="780" fig-align="center"}
+
+## Specialist and generalist models
+
+:::: {.columns}
+::: {.column width="62%"}
+![](img/cellpose1/fig4.png){width="100%"}
+:::
+
+::: {.column width="38%"}
+::: {.small}
+Specialist: trained on the Cell Image Library only
+
+::: {.fragment}
+**Specialist / specialized data** (AP@0.5)
+
+Cellpose 0.91 · Mask R-CNN 0.80 · Stardist 0.76
+:::
+
+::: {.fragment}
+**Specialist models on generalized data**: performance decreases substantially for all methods (panel e)
+:::
+
+::: {.fragment}
+**Generalist / generalized data**
+
+Cellpose 0.77 · Mask R-CNN 0.61 · Stardist 0.61
+:::
+
+::: {.fragment}
+On the specialized data, the generalist model performed comparably to the specialist. Including the specialized images also improved performance on the generalized data, indicating that model capacity was not limiting
+:::
+:::
+:::
+::::
+
+## Performance across image types and cell shapes
+
+
+:::: {.columns}
+::: {.column width="62%"}
+![](img/cellpose1/fig5.png){width="100%"}
+:::
+
+::: {.column width="38%"}
+- Highest performance on non-fluorescent cells, membranes and the Cell Image Library, likely reflecting the homogeneity of these image sets
+- Within-image variability in cell size was not related to performance (r = 0.05)
+- All models performed worse on low-convexity cells (e.g. long processes), with a similar penalty across models
+:::
+::::
+
+## Cell-size estimation
+
+
+:::: {.columns}
+::: {.column width="45%"}
+![Extended Data Fig. 3](img/cellpose1/EDfig3.png){height="670"}
+:::
+
+::: {.column width="55%"}
+- Training images are rescaled to a 30 px median cell diameter, so test images require the same rescaling
+- Step 1: linear regression from the style vector to cell diameter (r = 0.71 cells, 0.86 nuclei)
+- Step 2: segmentation, then refinement using the median diameter of the resulting masks (r = 0.93 cells, 0.97 nuclei)
+
+::: {.fragment}
+Cellpose 1–3 therefore process each image twice (size estimation, then segmentation).
+:::
+:::
+::::
+
+## 3D segmentation using the 2D model
+
+
+:::: {.columns}
+::: {.column width="62%"}
+![](img/cellpose1/fig6.png){width="100%"}
+:::
+
+::: {.column width="38%"}
+- The 2D model is applied to all XY, XZ and YZ slices
+- Each voxel receives two estimates of each of the x, y and z gradients, which are averaged into a 3D flow field
+- Gradient tracking is performed in 3D, and fixed points are clustered into masks
+:::
+::::
+
+## Cellpose versions
+
+::: {.timeline}
+::: {.tl-card}
+[2021]{.yr}[Cellpose]{.ttl}
+Flow-field representation, generalist U-Net with style vector, 3D segmentation by flow averaging, size model
+:::
+
+::: {.tl-card}
+[2022]{.yr}[Cellpose 2.0]{.ttl}
+Model zoo and human-in-the-loop fine-tuning of custom models from few annotated images [@pachitariu2022cellpose2]
+:::
+
+::: {.tl-card}
+[2025]{.yr}[Cellpose3]{.ttl}
+Image-restoration networks (denoising, deblurring, upsampling) applied before the `cyto3` segmentation model [@stringer2025cellpose3]
+:::
+
+::: {.tl-card}
+[2025]{.yr}[Cellpose-SAM]{.ttl}
+SAM ViT-L encoder with Cellpose flow outputs; does not require a size model, channel selection or a restoration step
+:::
+:::
+
+# Cellpose-SAM (2025)
+
+::: {style="font-size:0.75em"}
+**Cellpose-SAM: superhuman generalization for cellular segmentation**
+
+Marius Pachitariu, Michael Rariden, Carsen Stringer
+
+bioRxiv 2025.04.28.651001
+:::
+
+## {.fig-slide data-state="figslide" data-menu-title="Segment Anything (SAM)"}
+
+{{< include slides/orig/s04.qmd >}}
+
+## {.fig-slide data-state="figslide" data-menu-title="Cellpose-SAM architecture"}
+
+{{< include slides/orig/s05.qmd >}}
+
+## Cellpose-SAM model design
+
+
+:::: {.columns}
+::: {.column width="68%"}
+::: {.small style="margin-top:0.8em"}
+- ViT-L encoder (24 transformer blocks, embedding dimension 1024; ~305M parameters), initialised from SAM weights (SA-1B) [@kirillov2023sam]
+- Patch-embedding filters and position embeddings downsampled by a factor of 2 for 8×8 patches
+- Global attention in all 24 layers (SAM: layers 6, 12, 18 and 24 only); the authors report a negligible runtime cost
+- Prompt encoder and mask decoder removed; a single transposed convolution maps tokens to a 3 × 256 × 256 output (cell probability, dY, dX)
+:::
+:::
+
+::: {.column width="32%"}
+![Training stages (Fig. 1d)](img/jc/cpsam_F1_d.jpg){height="520" fig-align="center"}
+:::
+::::
+
+## {.fig-slide data-state="figslide" data-menu-title="Choosing a test set"}
+
+{{< include slides/orig/s06.qmd >}}
+
+## {.fig-slide data-state="figslide" data-menu-title="Annotators and IoU"}
+
+{{< include slides/orig/s07.qmd >}}
+
+## Comparison with inter-annotator agreement
+
+:::: {.columns}
+::: {.column width="58%"}
+[Error rate = (FP + FN) / (TP + FN), relative to Annotator 1 (n = 67 test images)]{.small .muted}
+
+```{=html}
+<div class="bars">
+  <div class="bar-row"><span class="name">CellSAM</span><span class="bar" style="width:82%;background:#e08a2c">0.328</span></div>
+  <div class="bar-row"><span class="name">Cellpose cyto3</span><span class="bar" style="width:73%;background:#2e8b3a">0.292</span></div>
+  <div class="bar-row"><span class="name">Annotator 2</span><span class="bar" style="width:64%;background:#9e9e9e">0.257</span></div>
+  <div class="bar-row fragment"><span class="name">Cellpose-SAM</span><span class="bar" style="width:41%;background:#b07ce0">0.163</span></div>
+  <div class="bar-row fragment"><span class="name">human consensus (est.)</span><span class="bar" style="width:32%;background:#222">0.128</span></div>
+</div>
 ```
-
-## A code block that's actually executed at render-time
-
-```{python}
-#| echo: true
-#| code-fold: true
-
-from pathlib import Path
-
-print("Hello world")
-```
-
-## You can execute code without showing that you have by using #|echo: false
-```{python}
-#| echo: false
-
-from pathlib import Path
-
-print("Hello world")
-```
-
-{{< include slides/extra_slide.qmd >}}
-
-## An example image
-
-Include an image:
-
-![](img/bg_logo_wide.png){width=900 fig-align=center}
-
-
-## Link and a preview a webpage:
-
-::: {style="text-align: center; margin-top: 1em"}
-[interoperable Python-based tools for computational neuroanatomy](https://brainglobe.info/index.html){preview-link="true" style="text-align: center"}
 :::
 
-## Use a variable several times
+::: {.column width="42%"}
+::: {.small}
+- Inter-annotator agreement is not an upper bound on performance, as both annotators make errors
+- If annotators err independently relative to a shared consensus, inter-annotator error ≈ 2 × annotator-to-consensus error
+- Estimated bound ≈ 0.257 / 2 = 0.128
 
-Variables defined in the metadata is re-useable anywhere
+::: {.fragment}
+All error rates are computed against Annotator 1, who also annotated the training data. The authors interpret an error between the inter-annotator and consensus levels as evidence that the model does not reproduce Annotator 1's individual errors. Evaluation against Annotator 2's labels is not reported.
+:::
+:::
+:::
+::::
 
-* {{< meta my-custom-stuff.my-reuseable-variable >}}
-* {{< meta my-custom-stuff.my-reuseable-variable >}}
+## {.fig-slide data-state="figslide" data-menu-title="Other datasets"}
 
-## Admonitions / Callouts
+{{< include slides/orig/s08.qmd >}}
 
-:::{.callout-note}
-## Note Callout
+## {.fig-slide data-state="figslide" data-menu-title="Invariance and robustness"}
 
-This is a note callout.
+{{< include slides/orig/s09.qmd >}}
+
+::: notes
+One Cellpose-SAM model matches cyto3 + a *dedicated* restoration network for each degradation type.
+Small loss only for very small cells (~10 px), where downsampling removes the information.
 :::
 
-:::{.callout-tip}
-## Tip Callout
+## {.fig-slide data-state="figslide" data-menu-title="Fine-tuning"}
 
-This is a tip callout.
-:::
+<!-- ORIGINAL 10 -->
 
-:::{.callout-warning}
-## Warning Callout
+{{< include slides/orig/s10.qmd >}}
 
-This is a warning callout.
-:::
 
-## Citing references
+## {.fig-slide data-state="figslide" data-menu-title="MoNuSAC panoptic segmentation"}
 
-- To cite references, include them in the `references.bib` BibTeX file
-and then use the syntax `[@citekey]` to cite them.
-- For example, our preprint of the Blackcap brain atlas [@blackcap_preprint].
-- You can preview the reference entry by hovering over the citation, cool!
+{{< include slides/orig/s11.qmd >}}
 
-::: aside
-[Read more about Quarto citations](https://quarto.org/docs/authoring/citations.html#sec-citations).
+::: notes
+Panoptic head: 5 extra output maps (background + 4 classes), initialised from the cell-probability map weights
+(×−0.5 for background, ×+0.5 for each class). Class-weighted cross-entropy loss.
+Each mask takes the majority class of its pixels; masks assigned "background" are removed.
+Compared against the challenge winners PL1–PL3 and L2 (n = 85 test images).
 :::
 
 ## References {.smaller}
-
-This is how you create a references section, i.e. a bibliography.
 
 ::: {#refs}
 :::

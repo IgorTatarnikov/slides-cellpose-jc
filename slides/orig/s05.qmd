@@ -1,0 +1,21 @@
+```{=html}
+<img src="img/jc/cpsam_F1_crop8d64bb.jpg" style="position:absolute;left:9px;top:49px;width:1001px;height:329px;" alt="">
+<img class="fragment" data-fragment-index="6" src="img/jc/cpsam_F1_cropa67ce5.jpg" style="position:absolute;left:1009px;top:153px;width:582px;height:618px;" alt="">
+<div class="mask" style="left:0px;top:200px;width:33px;height:86px;"></div>
+<div class="mask" style="left:6px;top:28px;width:33px;height:86px;"></div>
+<img class="fragment" data-fragment-index="1" src="img/jc/cpsam_F1_crop6bd41e.jpg" style="position:absolute;left:22px;top:462px;width:725px;height:370px;" alt="">
+<div class="fragment" data-fragment-index="2">
+<div class="mask" style="left:409px;top:474px;width:347px;height:333px;"></div>
+<div class="mask" style="left:385px;top:510px;width:347px;height:184px;"></div>
+</div>
+<img class="fragment" data-fragment-index="3" src="img/jc/cellpose1_fig1_crop2cff4a.png" style="position:absolute;left:432px;top:462px;width:553px;height:300px;" alt="">
+<div class="mask" style="left:22px;top:452px;width:32px;height:58px;"></div>
+<div class="fragment" data-fragment-index="4">
+<div class="mask" style="left:418px;top:444px;width:347px;height:324px;"></div>
+<div class="mask" style="left:710px;top:503px;width:120px;height:65px;"></div>
+<div class="mask" style="left:770px;top:477px;width:120px;height:65px;"></div>
+<div class="mask" style="left:748px;top:695px;width:142px;height:74px;"></div>
+<div class="mask" style="left:687px;top:668px;width:142px;height:74px;"></div>
+</div>
+<svg class="fragment" data-fragment-index="5" style="position:absolute;left:385px;top:604px;overflow:visible" width="380" height="30"><defs><marker id="ah5" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="#000"/></marker></defs><line x1="0" y1="15" x2="372" y2="15" stroke="#000" stroke-width="5" marker-end="url(#ah5)"/></svg>
+```

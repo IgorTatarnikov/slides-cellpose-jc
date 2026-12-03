@@ -1,0 +1,4 @@
+```{=html}
+<img src="img/jc/cpsam_F5.jpg" style="position:absolute;left:75px;top:75px;width:1449px;height:750px;" alt="">
+<div class="mask fragment fade-out" data-fragment-index="1" style="left:720px;top:121px;width:880px;height:770px;"></div>
+```

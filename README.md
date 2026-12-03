@@ -1,3 +1,27 @@
+# Journal club: Cellpose & Cellpose-SAM
+
+Quarto/reveal.js deck covering *Cellpose: a generalist algorithm for cellular segmentation*
+(Stringer et al., Nature Methods 2021) and *Cellpose-SAM: superhuman generalization for
+cellular segmentation* (Pachitariu et al., bioRxiv 2025).
+
+Render with `quarto render index.qmd` (output in `build/`).
+
+## Layout
+
+- `index.qmd`: the deck. Each slide carries an `<!-- ORIGINAL N -->` or `<!-- NEW -->` comment.
+  `ORIGINAL N` is a faithful conversion of slide N of `2026_04_14-JournalClub.pptx`.
+- `slides/orig/sNN.qmd`: figure slides generated from the pptx. Paper figures are pre-cropped
+  and absolutely positioned on a 1600x900 canvas. White masks and click animations become
+  reveal.js fragments in the original click order.
+- `img/jc/`: images from the pptx and Cellpose-SAM figures. `img/cellpose1/`: figures cropped
+  from the Cellpose (2021) PDF.
+- `tools/pptx_to_reveal.py`: regenerates `slides/orig/` and `img/jc/` from the pptx
+  (needs `python-pptx`, `pillow`, `lxml`):
+  `python tools/pptx_to_reveal.py . 2,3,4,5,6,7,8,9,10,11,13,14,16,17,18,19`
+- Slides 15, 20 and 21 (vector diagrams) are full-slide renders in `img/jc/`.
+
+---
+
 # quarto-presentation-template
 
 ## Prerequisites
